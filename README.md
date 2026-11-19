@@ -4,7 +4,7 @@
 [![Nightly](https://github.com/Vanaheimr/HTTP3ConformanceTests/actions/workflows/nightly.yml/badge.svg)](https://github.com/Vanaheimr/HTTP3ConformanceTests/actions/workflows/nightly.yml)
 
 The **conformance and interoperability test drivers** for the from-scratch HTTP/3 stack that lives
-in the Vanaheimr **Hermod** library — QUIC + TLS 1.3 + HTTP/3 in pure C# on .NET 10, straight on UDP
+in the Vanaheimr **Hermod** library — QUIC + TLS 1.3 + HTTP/3 in pure C# on .NET 11, straight on UDP
 sockets, no large dependencies beyond the BCL. Hermod is pulled in here as a git submodule under
 `libs/`; this repository is what drives it, and what has to answer the only question that matters
 about a hand-written protocol stack: **does it actually interoperate with implementations nobody
@@ -20,7 +20,7 @@ Everything below is repeatable from a clean checkout with the command next to it
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
 | `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 150 / Edge 150** headless, incl. WebTransport and the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
-| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **373 tests** (431 more for QUIC) |
+| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **373 tests** (433 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
 
 On the other side of those rows sits code nobody here wrote: eight public QUIC stacks, two
@@ -674,7 +674,7 @@ standalone transport **next to** HTTP/3, not below it; HTTP/3 under
 
 ## Build & test
 
-Prerequisite: .NET 10 SDK. Everything builds from the repository root:
+Prerequisite: .NET 11 SDK. Everything builds from the repository root:
 
 ```bash
 dotnet build HTTP3ConformanceTests.slnx --configuration Release

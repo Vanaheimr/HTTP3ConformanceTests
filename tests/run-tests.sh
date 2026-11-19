@@ -115,7 +115,7 @@ SUMMARY=""
 
 for harness in $HARNESSES; do
     echo "=== $harness ==="
-    EXE="tests/$harness/bin/Release/net10.0/$harness"
+    EXE="tests/$harness/bin/Release/net11.0/$harness"
     [ -x "$EXE" ] || EXE="$EXE.exe"
 
     OUTPUT=$(H3_PORT="$PORT" "$EXE" 2>&1)

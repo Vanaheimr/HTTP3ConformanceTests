@@ -66,7 +66,7 @@ dotnet build (Join-Path $repoRoot 'samples\H3Server\H3Server.csproj') --configur
              -consoleLoggerParameters:ErrorsOnly
 if ($LASTEXITCODE -ne 0) { Write-Error 'Build failed.' }
 
-$serverExe = Join-Path $repoRoot "samples\H3Server\bin\$Configuration\net10.0\H3Server.exe"
+$serverExe = Join-Path $repoRoot "samples\H3Server\bin\$Configuration\net11.0\H3Server.exe"
 $serverArgs = @(
     "$Port",
     "--cert=$(Join-Path $workDir 'browser-interop.pfx')",
