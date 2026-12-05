@@ -67,15 +67,15 @@ Our `H3Server` passes against three independent foreign client stacks:
 
 | Client | QUIC backend | Verified |
 |---|---|---|
-| `curl` 8.21 (Windows, curl.se) | **ngtcp2** + nghttp3 + LibreSSL | `GET /` (200), `POST /echo` (byte-exact echo), `GET /big` (300 KB), `GET /hints` (103 Early Hints + 200 + trailers), connection reuse |
-| `curl` 8.14 (WSL/Debian) | **OpenSSL-3.5-QUIC** + nghttp3 | same tests across the WSL2 NAT boundary (host IP from `ip route`) |
-| Chrome 150 / Edge 150 (headless) | **Chromium QUIC** (quiche) + BoringSSL | 8/8 checks below, both browsers, incl. WebTransport |
+| `curl` 8.23 (Windows, curl.se) | **ngtcp2** + nghttp3 + LibreSSL | `GET /` (200), `POST /echo` (byte-exact echo), `GET /big` (300 KB), `GET /hints` (103 Early Hints + 200 + trailers), connection reuse |
+| `curl` 8.14 (WSL/Debian) | **OpenSSL-3.5-QUIC** + nghttp3 | same tests across the WSL2 NAT boundary (host IP from `ip route`); 96/96 requests, see below |
+| Chrome 158 / Edge 158 (headless) | **Chromium QUIC** (quiche) + BoringSSL | 8/8 checks below, both browsers, incl. WebTransport |
 
-### Browser self-test (as of 2026-07-30)
+### Browser self-test (as of 2026-12-05)
 
 `GET /browser` serves a page whose JS runs the battery and POSTs its verdict to `/report`, which the
-server prints — so the server log is the record and nothing has to scrape a DOM. Chrome 150 and
-Edge 150 both report:
+server prints — so the server log is the record and nothing has to scrape a DOM. Chrome 158 and
+Edge 158 both report:
 
 | Check | What it exercises |
 |---|---|
@@ -86,8 +86,8 @@ Edge 150 both report:
 | WebTransport session | `serverCertificateHashes` (draft-webtrans-http3, Extended CONNECT) |
 | WebTransport datagram / bidi / uni | echo over all three stream shapes, plus the keying-material export |
 
-Also confirmed live against a browser: the **PQ hybrid** `X25519MLKEM768` (start the server with
-`--mlkem`; Chrome offers it by default and it wins the negotiation).
+Also confirmed live against a browser (Chrome 150, 2026-07-30): the **PQ hybrid** `X25519MLKEM768`
+(start the server with `--mlkem`; Chrome offers it by default and it wins the negotiation).
 
 **What the browsers exercise that `curl` did not.** Chrome deliberately scrambles its ClientHello for
 anti-ossification: ~1.7 KB spread over two Initial packets in a dozen out-of-order CRYPTO frames at
@@ -106,6 +106,17 @@ CRYPTO reassembly and unknown-parameter handling take that unchanged.
 WebTransport additionally authenticates the certificate by hash rather than through the Web PKI, and
 that path only accepts an ECDSA P-256 certificate valid for at most **14 days** — hence
 `--cert-days=13` in the script. The page gets the hash from the server itself.
+
+### A request ahead of its encoder stream (2026-12-05)
+
+curl 8.14 under WSL got a **400** for a plain `GET` in 4 of 96 requests. Its request stream had
+overtaken the QPACK encoder stream, and the decoder reconstructed the Required Insert Count with the
+table capacity set so far (0) instead of the one it announced (RFC 9204 §4.5.1.1). It called the
+field section undecodable, and the server read the resulting empty header list as a request without
+`:method`. Since Hermod 786b8cb7 (Vanaheimr/Hermod#380) such a section waits for the encoder stream,
+and one that really cannot be decoded is the connection error `QPACK_DECOMPRESSION_FAILED`. The same
+96 requests (`/`, `/big`, `/hints`, 32 each) now all get 200, with clean closes. Only a client whose
+streams race each other shows this; Windows curl and the browsers never did.
 
 ## Open (optional)
 

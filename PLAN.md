@@ -529,8 +529,8 @@ Deliberately left open: server push (MAY), classic CONNECT proxying.
   (client + server) implemented. The client offers X25519+P-256; the server picks from the key
   shares or sends an HRR. Live proof: X25519 is negotiated against cloudflare-quic.com.
 - ✅ **`curl --http3` interop (server side)** — against TWO independent foreign HTTP/3 stacks:
-  - **Windows:** official curl 8.21.0 package (curl.se, **ngtcp2 1.24 + nghttp3 1.17 + LibreSSL
-    4.3.2**) → `curl --http3-only -k https://127.0.0.1:4433/` against `H3Server`: handshake, GET 200
+  - **Windows:** official curl 8.23.0 package (curl.se, **ngtcp2 1.26 + nghttp3 1.19 + LibreSSL
+    4.4.1**) → `curl --http3-only -k https://127.0.0.1:4433/` against `H3Server`: handshake, GET 200
     (HTML), POST /echo (body echoed byte-exactly), GET /big (300 000 B in ~22 ms), GET /hints
     (**103 Early Hints + final 200 + trailer `checksum` displayed by curl**), connection reuse.
   - **WSL (Debian 13):** distro curl 8.14.1 with **OpenSSL-3.5-QUIC** (curl's openssl-quic backend,
@@ -1051,7 +1051,7 @@ the zero-allocation path, UDP batching and window auto-tuning likewise.)*
 5. **Interop targets (client side) ✅ 8 stacks:** quiche (Cloudflare), nginx, Google QUIC, mvfst
    (Meta), lsquic (LiteSpeed), msquic (Microsoft/outlook), quic-go (Caddy), Akamai — each status
    2xx/3xx with full cert validation. **Server side:** `curl --http3` ✅ (ngtcp2/LibreSSL on
-   Windows + OpenSSL-QUIC under WSL/Debian) and **Chrome 150 / Edge 150** ✅ (headless, 8/8 incl.
+   Windows + OpenSSL-QUIC under WSL/Debian) and **Chrome 158 / Edge 158** ✅ (headless, 8/8 incl.
    WebTransport, via `tools/browser-interop.ps1`); Firefox still open (own NSS trust store).
 6. **State-machine tests in-process:** our own client against our own server without a real
    network (in-memory "UDP"), so handshake tests run in milliseconds.
