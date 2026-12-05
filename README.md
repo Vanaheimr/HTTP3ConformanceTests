@@ -18,7 +18,7 @@ Everything below is repeatable from a clean checkout with the command next to it
 | ├ [`tests/h3semantics`](tests/h3semantics) | RFC 9114 semantics, driven by **msquic** through .NET's `HttpClient` — a foreign stack on the client side | 29/29 checks |
 | └ [`tests/h3attack`](tests/h3attack) | hand-built hostile datagrams: noise, undersized Initials, version negotiation, stateless reset, amplification, a 128-source flood | 13/13 checks |
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
-| `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 158 / Edge 158** headless, incl. WebTransport (and the post-quantum hybrid with `--mlkem`) | **8/8** checks |
+| `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 158 / Edge 158** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
 | `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **390 tests** (433 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
@@ -122,7 +122,7 @@ Hermod — this table is the map from RFC to evidence, not a build log; the chro
 | 8+ | **Transport-error matrix complete**: connection-level FLOW_CONTROL_ERROR, TRANSPORT_PARAMETER_ERROR (§7.3 authentication + §7.4/§18.2 value ranges), §10.2.3 close delivery, parser fuzzer | ✅ done |
 | 9 | **Performance**: zero-alloc hot paths (`ByteQueue`, 300 KB download 51→7 MiB), UDP batching (GSO via `UdpBatchSender`), window auto-tuning (`ReceiveWindowTuner`, BDP) | ✅ done |
 | interop | **Client interop against 8 foreign QUIC stacks**: quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — each 2xx/3xx with full cert validation | ✅ done |
-| browser | **Browser interop (server side)**: Chrome 158 / Edge 158 headless, 8/8 checks incl. WebTransport, plus the PQ hybrid with `--mlkem` — `tools/browser-interop.ps1` | ✅ done |
+| browser | **Browser interop (server side)**: Chrome 158 / Edge 158 headless, 8/8 checks incl. WebTransport, plus the PQ hybrid with `-MlKem` — `tools/browser-interop.ps1` | ✅ done |
 | harness | **Out-of-process harnesses** (`tests/`): `h3semantics` drives our server with **msquic** — the first foreign client to do so besides `curl` and the browsers — and `h3attack` with hand-built hostile datagrams; `tests/run-tests.sh` gives one verdict, and CI runs it | ✅ 42/42 |
 | bench | **`h3bench`**: throughput, latency percentiles and concurrency scaling against the demo host — the first reproducible performance numbers this repository has | ✅ done |
 
@@ -189,8 +189,8 @@ API and the internals, read the READMEs next to it.
 - **Browser interop:** `GET /browser` serves a page whose JS runs the whole battery and posts its
   verdict to `/report`, which the server prints — so the server log is the record and a headless run
   needs no DOM scraping. Chrome 158 and Edge 158 both report 8/8, including WebTransport (session via
-  `serverCertificateHashes`, datagram + bidi + uni echo); with `--mlkem`, Chrome 150 negotiated the PQ
-  hybrid `X25519MLKEM768`. One command: `pwsh tools/browser-interop.ps1 -Browser chrome`.
+  `serverCertificateHashes`, datagram + bidi + uni echo); with `-MlKem`, both negotiate the PQ hybrid
+  `X25519MLKEM768` on every connection. One command: `pwsh tools/browser-interop.ps1 -Browser chrome`.
   Details and the two required browser flags: **[INTEROP.md](INTEROP.md)**
 
 ### Certificate validation (client)

@@ -22,6 +22,11 @@
     The certificate is deliberately short-lived: WebTransport authenticates it by hash
     (serverCertificateHashes), and that only accepts an ECDSA P-256 certificate valid for at most 14
     days. The page gets the hash from the server, so nothing has to be copied by hand.
+
+    -MlKem starts the server with --mlkem, which prefers the post-quantum hybrid X25519MLKEM768
+    (draft-ietf-tls-ecdhe-mlkem). Chrome and Edge offer it by default, so every connection
+    must then have negotiated it: the server logs the group of each handshake, and one with another
+    group fails the run even when all checks passed.
 #>
 
 [CmdletBinding()]
@@ -29,7 +34,8 @@ param(
     [ValidateSet('chrome', 'edge')] [string] $Browser = 'chrome',
     [int] $Port = 4433,
     [int] $TimeoutSeconds = 60,
-    [string] $Configuration = 'Release'
+    [string] $Configuration = 'Release',
+    [switch] $MlKem
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,12 +78,27 @@ $serverArgs = @(
     "--cert=$(Join-Path $workDir 'browser-interop.pfx')",
     '--cert-days=13'
 )
+if ($MlKem) { $serverArgs += '--mlkem' }
 
 # A stale certificate from an earlier run would still be loaded (it is only replaced once expired),
 # so its hash and pin stay correct — but a leftover from a *different* port or host would not, and
 # regenerating costs nothing.
 Remove-Item -Force (Join-Path $workDir 'browser-interop.pfx') -ErrorAction SilentlyContinue
 Remove-Item -Force $serverLog, $serverErr -ErrorAction SilentlyContinue
+
+# Every process of the headless browser, found by its profile directory. The process Start-Process
+# returns is not the browser that stays: Edge, killed by that id alone, left about 15 processes
+# behind, and the next run handed its URL to them, with the previous run's SPKI pin, so not a single
+# datagram arrived. Matching the profile leaves the user's own browser alone.
+function Stop-InteropBrowser {
+    $ids = @(Get-CimInstance Win32_Process -Filter "Name='$([System.IO.Path]::GetFileName($browserExe))'" |
+             Where-Object { $_.CommandLine -and $_.CommandLine.Contains($browserProfile) } |
+             ForEach-Object { $_.ProcessId })
+    if ($ids.Count -eq 0) { return }
+    Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $ids -Timeout 15 -ErrorAction SilentlyContinue   # until the profile is unlocked
+}
+Stop-InteropBrowser   # left over by an earlier run that was cut short
 Remove-Item -Recurse -Force $browserProfile -ErrorAction SilentlyContinue
 
 $server = Start-Process -FilePath $serverExe -ArgumentList $serverArgs -PassThru -WindowStyle Hidden `
@@ -120,6 +141,7 @@ try {
     }
     finally {
         Stop-Process -Id $browserProcess.Id -Force -ErrorAction SilentlyContinue
+        Stop-InteropBrowser
     }
 
     # ---- report -----------------------------------------------------------------------------
@@ -132,15 +154,24 @@ try {
         Write-Error "No report within $TimeoutSeconds s. The server log above is the whole story: no `"New connection`" line means not a single datagram arrived."
     }
 
-    $summary = (Get-Content $serverLog | Where-Object { $_ -match 'checks passed' } | Select-Object -Last 1)
-    if ($summary -match '(\d+)/(\d+) checks passed' -and $matches[1] -eq $matches[2]) {
-        Write-Host ''
-        Write-Host "${Browser}: all checks passed." -ForegroundColor Green
-        exit 0
-    }
+    $summary  = (Get-Content $serverLog | Where-Object { $_ -match 'checks passed' } | Select-Object -Last 1)
+    $checksOk = $summary -match '(\d+)/(\d+) checks passed' -and $matches[1] -eq $matches[2]
+
+    # "✓ Handshake complete: <group> / <suite> / <signature>", once per connection.
+    $groups = @(Get-Content $serverLog | ForEach-Object { if ($_ -match 'Handshake complete: (\S+)') { $matches[1] } })
+    $groupSummary = ($groups | Group-Object | ForEach-Object { "$($_.Count)× $($_.Name)" }) -join ', '
+    Write-Host ''
+    Write-Host "Key exchange: $($groups.Count) handshake(s): $groupSummary"
+    $groupsOk = -not $MlKem -or ($groups.Count -gt 0 -and -not ($groups | Where-Object { $_ -ne 'X25519MlKem768' }))
 
     Write-Host ''
-    Write-Host "${Browser}: $summary" -ForegroundColor Red
+    if ($checksOk -and $groupsOk) {
+        $pq = if ($MlKem) { ', every connection over X25519MLKEM768' } else { '' }
+        Write-Host "${Browser}: all checks passed$pq." -ForegroundColor Green
+        exit 0
+    }
+    if (-not $checksOk) { Write-Host "${Browser}: $summary" -ForegroundColor Red }
+    if (-not $groupsOk) { Write-Host "${Browser}: -MlKem, but not every connection negotiated X25519MLKEM768." -ForegroundColor Red }
     exit 1
 }
 finally {

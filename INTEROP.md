@@ -28,6 +28,13 @@ curl --http3-only -k https://127.0.0.1:4433/
 pwsh tools/browser-interop.ps1 -Browser chrome
 ```
 
+With `-MlKem` the server prefers the post-quantum hybrid, and the run also fails unless every
+connection negotiated `X25519MLKEM768`:
+
+```bash
+pwsh tools/browser-interop.ps1 -Browser edge -MlKem
+```
+
 > Note: the system `curl` on Windows is a Schannel build **without** HTTP/3. An HTTP/3-capable
 > `curl` is available from the official Windows package at <https://curl.se/windows/> (ngtcp2 +
 > nghttp3) — or, easiest of all, the `curl` preinstalled in WSL/Debian (HTTP/3 via OpenSSL-QUIC).
@@ -86,8 +93,10 @@ Edge 158 both report:
 | WebTransport session | `serverCertificateHashes` (draft-webtrans-http3, Extended CONNECT) |
 | WebTransport datagram / bidi / uni | echo over all three stream shapes, plus the keying-material export |
 
-Also confirmed live against a browser (Chrome 150, 2026-07-30): the **PQ hybrid** `X25519MLKEM768`
-(start the server with `--mlkem`; Chrome offers it by default and it wins the negotiation).
+The **PQ hybrid** `X25519MLKEM768` as well: with `-MlKem` the script starts the server with `--mlkem`,
+and Chrome 158 and Edge 158 offer the hybrid by default, so it wins the negotiation on every
+connection (8/8 and every handshake `X25519MlKem768`, both browsers, 2026-12-05; first seen with
+Chrome 150 on 2026-07-30).
 
 **What the browsers exercise that `curl` did not.** Chrome deliberately scrambles its ClientHello for
 anti-ossification: ~1.7 KB spread over two Initial packets in a dozen out-of-order CRYPTO frames at
