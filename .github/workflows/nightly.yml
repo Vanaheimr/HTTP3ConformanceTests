@@ -182,12 +182,15 @@ jobs:
         shell: bash
         run: |
           git config --global --add safe.directory '*'
-          git submodule foreach 'git fetch origin master && git checkout FETCH_HEAD'
+          # Styx has a submodule of its own since 2026-12-16 (libs/MetrologicalCBOR.NET).
+          # The recursive checkout above brought the one of the pinned Styx; Styx at
+          # master needs the one its own gitlink names, or it does not build.
+          git submodule foreach 'git fetch origin master && git checkout FETCH_HEAD && git submodule update --init --recursive'
           {
             echo '### Submodule revisions under test'
             echo
             echo '```'
-            git submodule status
+            git submodule status --recursive
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
