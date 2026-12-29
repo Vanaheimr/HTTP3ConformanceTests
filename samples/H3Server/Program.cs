@@ -553,18 +553,18 @@ static async Task EndWithThePeer(Http3Tunnel tunnel)
     tunnel.Complete();
 }
 
-// WebTransport (draft-webtrans-http3): accept /wt, otherwise 404. Echo for datagrams + incoming streams.
+// WebTransport (draft-webtrans-http3): accept /wt, otherwise 405. Echo for datagrams + incoming streams.
 Action<WebTransportSession>? HandleWebTransport(Http3Request request)
 {
     Console.WriteLine($"  → WebTransport CONNECT :path={request.Path}");
     if (request.Path != "/wt")
-        return null; // ⇒ 404 (draft §3.2)
+        return null; // ⇒ 405 (draft §3.2)
     return session =>
     {
         webTransportSessions.Add(session);
-        Console.WriteLine($"  ✓ WebTransport session {session.SessionId} established"
+        Console.WriteLine($"  ✓ WebTransport session {session.SessionId} established, draft-{(int)session.Version:00}"
                           + (session.NegotiatedProtocol is { } p ? $" (WT-Protocol: {p})." : "."));
-        // Keying-material exporter (draft §4.7): must match the client byte for byte.
+        // Keying-material exporter (draft §4.8): must match the client byte for byte.
         byte[] ekm = session.ExportKeyingMaterial("demo-export", [1, 2, 3], 16);
         Console.WriteLine($"  → Keying-material export (label \"demo-export\"): {Convert.ToHexString(ekm).ToLowerInvariant()}");
     };

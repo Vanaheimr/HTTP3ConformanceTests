@@ -65,8 +65,8 @@ fi
 
 if [ "$NO_BUILD" -eq 0 ]; then
     echo "=== Building ==="
-    # Captured, not streamed: building the demo host drags in the whole Hermod submodule, whose ~360
-    # pre-existing warnings would bury the harness output that follows. Printed in full on a failure,
+    # Captured, not streamed: building the demo host drags in the whole Hermod submodule, and
+    # any warnings from there would bury the harness output that follows. Printed in full on a failure,
     # which is the only time anyone wants to read it.
     for project in "samples/H3Server/H3Server.csproj" $(for h in $HARNESSES; do echo "tests/$h/$h.csproj"; done); do
         if ! BUILD_LOG=$(dotnet build "$project" --configuration Release --nologo --verbosity quiet 2>&1); then

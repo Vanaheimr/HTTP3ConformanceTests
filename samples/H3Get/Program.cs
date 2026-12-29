@@ -276,14 +276,14 @@ if (args.Contains("--resume") || zeroRtt)
 }
 
 // Optional: WebTransport (draft-webtrans-http3, only against our own server): session via Extended
-// CONNECT (:protocol=webtransport), then datagram + uni stream + bidi stream (with echo) + session end.
+// CONNECT (:protocol=webtransport-h3), then datagram + uni stream + bidi stream (with echo) + session end.
 if (args.Contains("--webtransport"))
 {
     Console.WriteLine("\n== WebTransport over HTTP/3 (draft-ietf-webtrans-http3) ==");
     for (int round = 0; round < 20 && !http3.ServerSupportsWebTransport; round++)
         Exchange();
     if (!http3.ServerSupportsWebTransport) { Console.WriteLine("✗ Server does not support WebTransport."); return 1; }
-    Console.WriteLine("→ Server support detected (WT_MAX_SESSIONS > 0, Extended CONNECT, datagrams).");
+    Console.WriteLine("→ Server support detected (WT_ENABLED, Extended CONNECT, datagrams, reset_stream_at).");
 
     // Protocol negotiation (draft §3.3): offers in preference order; the server picks one.
     ulong wtStream = http3.ConnectWebTransport(host, "/wt",
@@ -291,10 +291,10 @@ if (args.Contains("--webtransport"))
     org.GraphDefined.Vanaheimr.Hermod.HTTP3.WebTransport.WebTransportSession? wt = null;
     for (int round = 0; round < 40 && wt is null; round++) { Exchange(); http3.TryGetWebTransportSession(wtStream, out wt); }
     if (wt is null) { Console.WriteLine($"✗ Session failed (status {http3.WebTransportConnectStatus(wtStream)})."); return 1; }
-    Console.WriteLine($"→ Session {wt.SessionId} established (flow control: {(wt.FlowControlEnabled ? "on" : "off")}, " +
+    Console.WriteLine($"→ Session {wt.SessionId} established (draft-{(int)wt.Version:00}, flow control: {(wt.FlowControlEnabled ? "on" : "off")}, " +
                       $"WT-Protocol: {wt.NegotiatedProtocol ?? "none"}).");
 
-    // Keying-material exporter (draft §4.7 / RFC 8446 §7.5): must match the server byte for byte.
+    // Keying-material exporter (draft §4.8 / RFC 8446 §7.5): must match the server byte for byte.
     byte[] ekm = wt.ExportKeyingMaterial("demo-export", [1, 2, 3], 16);
     Console.WriteLine($"→ Keying-material export (label \"demo-export\"): {Convert.ToHexString(ekm).ToLowerInvariant()}");
 

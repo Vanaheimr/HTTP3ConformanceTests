@@ -18,14 +18,14 @@ Everything below is repeatable from a clean checkout with the command next to it
 | ├ [`tests/h3semantics`](tests/h3semantics) | RFC 9114 semantics, driven by **msquic** through .NET's `HttpClient` — a foreign stack on the client side | 29/29 checks |
 | └ [`tests/h3attack`](tests/h3attack) | hand-built hostile datagrams: noise, undersized Initials, version negotiation, stateless reset, amplification, a 128-source flood | 13/13 checks |
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
-| `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 158 / Edge 158** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
+| `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 159 / Edge 159** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
-| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **390 tests** (433 more for QUIC) |
+| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **490 tests** (541 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
 
 On the other side of those rows sits code nobody here wrote: eight public QUIC stacks, two
 independent `curl` builds, Chromium's QUICHE in two browsers, and msquic driving our own server.
-That is the point of the table. The 390 in-process tests are the more thorough half of the coverage
+That is the point of the table. The 490 in-process tests are the more thorough half of the coverage
 and they gate every push — but they cannot disagree with us, because both ends of every one of them
 are our own code, sharing one reading of the RFCs and one set of bugs.
 
@@ -115,14 +115,15 @@ Hermod — this table is the map from RFC to evidence, not a build log; the chro
 | 9218 | **Priorities**: priority header + PRIORITY_UPDATE, §10 scheduler (urgency/incremental) | ✅ done |
 | 9220 | **WebSockets over HTTP/3**: Extended CONNECT (RFC 8441) + tunnel + RFC 6455 framing (reused from Hermod) | ✅ done |
 | 9297/9221 | **HTTP datagrams** over QUIC DATAGRAM frames | ✅ done |
-| webtrans | **WebTransport over HTTP/3** (draft-13): sessions, uni/bidi streams, datagrams, flow-control capsules, protocol negotiation (`WT-Available-Protocols`/`WT-Protocol`) | ✅ done |
+| webtrans | **WebTransport over HTTP/3** (draft-17, and 15, 13 and 07 for peers that speak those): sessions, uni/bidi streams, datagrams, flow control, draining, protocol negotiation (`WT-Available-Protocols`/`WT-Protocol`) | ✅ done |
+| ech | **Encrypted Client Hello** (RFC 9849): client, and server in shared mode; configurations from DNS (HTTPS records, RFC 9460), one retry with `retry_configs`, GREASE otherwise | ✅ done |
 | reset-at | **RESET_STREAM_AT** (draft-ietf-quic-reliable-stream-reset): stream reset with guaranteed partial delivery (`reset_stream_at` TP + frame 0x24) | ✅ done |
 | async | **async API**: `Http3Client`/`Http3Server` — Task facades with their own UDP socket + background pump (`ConnectAsync`/`GetAsync`/`SendAsync`, `Http3RequestException`, CID demux incl. migration) | ✅ done |
 | curl | **`curl --http3` interop (server side)**: ngtcp2/LibreSSL (Windows curl 8.23) **and** OpenSSL-QUIC (WSL/Debian curl 8.14) — GET/POST/300 KB/103+trailers | ✅ done |
 | 8+ | **Transport-error matrix complete**: connection-level FLOW_CONTROL_ERROR, TRANSPORT_PARAMETER_ERROR (§7.3 authentication + §7.4/§18.2 value ranges), §10.2.3 close delivery, parser fuzzer | ✅ done |
 | 9 | **Performance**: zero-alloc hot paths (`ByteQueue`, 300 KB download 51→7 MiB), UDP batching (GSO via `UdpBatchSender`), window auto-tuning (`ReceiveWindowTuner`, BDP) | ✅ done |
 | interop | **Client interop against 8 foreign QUIC stacks**: quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — each 2xx/3xx with full cert validation | ✅ done |
-| browser | **Browser interop (server side)**: Chrome 158 / Edge 158 headless, 8/8 checks incl. WebTransport, plus the PQ hybrid with `-MlKem` — `tools/browser-interop.ps1` | ✅ done |
+| browser | **Browser interop (server side)**: Chrome 159 / Edge 159 headless, 8/8 checks incl. WebTransport, plus the PQ hybrid with `-MlKem` — `tools/browser-interop.ps1` | ✅ done |
 | harness | **Out-of-process harnesses** (`tests/`): `h3semantics` drives our server with **msquic** — the first foreign client to do so besides `curl` and the browsers — and `h3attack` with hand-built hostile datagrams; `tests/run-tests.sh` gives one verdict, and CI runs it | ✅ 42/42 |
 | bench | **`h3bench`**: throughput, latency percentiles and concurrency scaling against the demo host — the first reproducible performance numbers this repository has | ✅ done |
 
@@ -151,7 +152,7 @@ API and the internals, read the READMEs next to it.
   groups are threaded through the whole API (`keyExchangeGroups`/`preferredGroups`). Live over UDP:
   `H3Server --x448` + `H3Get --x448 -k` → group X448, status 200
 - **X25519MLKEM768** (post-quantum hybrid, named group 0x11EC, draft-ietf-tls-ecdhe-mlkem): combines
-  **ML-KEM-768 from the BCL** (`MLKem`, .NET 10 native) with X25519 (BouncyCastle). A KEM is asymmetric,
+  **ML-KEM-768 from the BCL** (`MLKem`, native since .NET 10) with X25519 (BouncyCastle). A KEM is asymmetric,
   so `IKeyExchange` has an `Encapsulate` method (server encapsulates, client decapsulates). Shares/secret:
   ek(1184)‖x25519 / ct(1088)‖x25519 / ss_mlkem‖ss_x25519 — ML-KEM first. **Byte-exact interop live against
   cloudflare-quic.com** (`H3Get --mlkem` → group X25519MlKem768, full chain, status 200, 126 KB)
@@ -164,7 +165,7 @@ API and the internals, read the READMEs next to it.
   generates an Ed448 certificate on demand. RFC 8032 §7.4 byte-exact; live over UDP: `H3Server --ed448` +
   `H3Get -k` → signature verified, status 200
 - **ML-DSA** (FIPS 204, draft-ietf-tls-mldsa, `SignatureScheme` mldsa44/65/87 = 0x0904–0x0906):
-  post-quantum signatures, completely **BCL-native** (.NET 10 `MLDsa` + `CertificateRequest`) — pure
+  post-quantum signatures, completely **BCL-native** (`MLDsa` since .NET 10 + `CertificateRequest`) — pure
   signature without pre-hash, empty FIPS 204 context; the client additionally checks that the
   parameter strength of the certificate key (id-ML-DSA-44/65/87) matches the scheme.
   `ServerCertificate.CreateSelfSignedMLDsa()`. Live over UDP: `H3Server --mldsa` + `H3Get -k` →
@@ -188,7 +189,7 @@ API and the internals, read the READMEs next to it.
   200 + trailers), clean closes. Example: `curl --http3-only -k https://127.0.0.1:4433/`
 - **Browser interop:** `GET /browser` serves a page whose JS runs the whole battery and posts its
   verdict to `/report`, which the server prints — so the server log is the record and a headless run
-  needs no DOM scraping. Chrome 158 and Edge 158 both report 8/8, including WebTransport (session via
+  needs no DOM scraping. Chrome 159 and Edge 159 both report 8/8, including WebTransport (session via
   `serverCertificateHashes`, datagram + bidi + uni echo); with `-MlKem`, both negotiate the PQ hybrid
   `X25519MLKEM768` on every connection. One command: `pwsh tools/browser-interop.ps1 -Browser chrome`.
   Details and the two required browser flags: **[INTEROP.md](INTEROP.md)**
@@ -447,20 +448,31 @@ API and the internals, read the READMEs next to it.
   transport-agnostically against the 2-method tunnel interface, incl. masking, UTF-8 validation,
   permessage-deflate, close handshake). Unknown `:protocol` ⇒ 501.
   **Live over UDP:** `H3Get --websocket` — CONNECT 200 → text echo → close handshake
-- **WebTransport over HTTP/3 (draft-ietf-webtrans-http3-13, complete draft incl. flow control):**
-  session establishment via Extended CONNECT (`:protocol=webtransport`, gated via
-  SETTINGS_WT_MAX_SESSIONS + datagrams; 404 for unknown resources, H3_REQUEST_REJECTED above the
-  session limit); uni streams (type 0x54) and bidi streams (WT_STREAM 0x41), both sides
-  opening/receiving; WebTransport datagrams; flow control via the capsule protocol
-  (WT_MAX_STREAMS/WT_MAX_DATA/WT_*_BLOCKED); session end via the WT_CLOSE_SESSION capsule (streams
-  aborted with WT_SESSION_GONE); app error-code remapping (§4.3); ALPN-like protocol negotiation
-  (§3.3: the client offers via `WT-Available-Protocols` — a structured-fields list of strings,
-  RFC 9651 — the server picks exactly one via `WT-Protocol`; invalid value types ⇒ whole field
-  ignored, a pick outside the list discarded on both sides).
-  API: `ConnectWebTransport(…, availableProtocols:)`/`webTransportHandler`+`webTransportProtocolSelector`,
-  `WebTransportSession` (OpenUni/Bidi, Accept*, SendDatagram, Close, `NegotiatedProtocol`).
-  **Live over UDP:** `H3Get --webtransport` — session, datagram echo, uni/bidi stream (echo),
-  clean shutdown, WT protocol `echo-v2` negotiated out of three offers
+- **WebTransport over HTTP/3 (draft-ietf-webtrans-http3-17, the complete draft):**
+  session establishment via Extended CONNECT (`:protocol=webtransport-h3`, gated via
+  SETTINGS_WT_ENABLED, datagrams and `reset_stream_at`; 405 where a resource has no WebTransport,
+  403 for an origin the server turns down, H3_REQUEST_REJECTED above the session limit). Which draft
+  a session speaks follows from the SETTINGS of both sides (§7.1): 17, 15, 13 or 07, the last being
+  what Chrome and Edge speak. Uni streams (type 0x54) and bidi streams (WT_STREAM 0x41), both sides
+  opening/receiving; WebTransport datagrams; flow control via the capsule protocol: a sender holds
+  back what WT_MAX_DATA does not let out, credit follows what the application reads, and a peer
+  that exceeds a limit ends its session with WT_FLOW_CONTROL_ERROR. Session end via the
+  WT_CLOSE_SESSION capsule (streams aborted with WT_SESSION_GONE), its announcement via
+  WT_DRAIN_SESSION; app error-code remapping; ALPN-like protocol negotiation (§3.3: the client
+  offers via `WT-Available-Protocols` — a structured-fields list of strings, RFC 9651 — the server
+  picks exactly one via `WT-Protocol`; a pick outside the list ⇒ WT_ALPN_ERROR).
+  API: `ConnectWebTransport(…, availableProtocols:, requireProtocol:)`/`webTransportHandler`+
+  `webTransportProtocolSelector`+`WebTransportOriginAllowed`, `WebTransportSession` (OpenUni/Bidi,
+  Accept*, SendDatagram, Drain, Close, `Version`, `NegotiatedProtocol`).
+  **Live over UDP:** `H3Get --webtransport` — draft-17 session, datagram echo, uni/bidi stream
+  (echo), clean shutdown, WT protocol `echo-v2` negotiated out of three offers
+- **Encrypted Client Hello (RFC 9849, HPKE of RFC 9180 from .NET 11):** the client encrypts the
+  ClientHello with the name it asks for, and shows only the server's public name. `Http3Client`
+  finds the configurations in the HTTPS records of a DNS client given to it (RFC 9460), retries once
+  with the `retry_configs` of a server it has authenticated for the public name, and sends a GREASE
+  extension where it has no configuration. Server in shared mode (`EchServerOptions`). A client that
+  offers ECH offers no resumption ticket. The samples have no switch for it; what covers it are the
+  tests in Hermod (`HermodTests/QUIC/Tls/Ech*Tests.cs`, `HermodTests/HTTP3/Security/`)
 - **RESET_STREAM_AT (draft-ietf-quic-reliable-stream-reset):** stream reset with guaranteed partial
   delivery — the reason a receiver still sees the critical stream prefix (e.g. the WebTransport
   stream header) despite an abort. Transport parameter `reset_stream_at` (0x1d, empty value, on by
@@ -468,8 +480,8 @@ API and the internals, read the READMEs next to it.
   RESET_STREAM + reliable size; reliable > final ⇒ FRAME_ENCODING_ERROR). On the receive side the
   first reliable-size bytes are still delivered (flow control nevertheless accounts the full final
   size), later frames may only lower the reliable size (§5.2), a changed error code ⇒
-  STREAM_STATE_ERROR. API: `QuicStream.ResetAt(code, reliableSize)` (guarantees bytes already sent;
-  keeps retransmitting STREAM frames below it; degrades to RESET_STREAM without peer support),
+  STREAM_STATE_ERROR. API: `QuicStream.ResetAt(code, reliableSize)` (guarantees bytes already written:
+  those not sent yet leave ahead of the reset; keeps retransmitting STREAM frames below it; degrades to RESET_STREAM without peer support),
   `QuicStream.PeerReliableSize`. **Live over UDP:** Cloudflare accepts TP 0x1d (handshake + 200)
 - **HTTP datagrams (RFC 9297 / RFC 9221):** the foundation of MASQUE/WebTransport. QUIC layer:
   transport parameter `max_datagram_frame_size` (0x20) + `DatagramFrame` (0x30/0x31, unfragmentable,
@@ -641,12 +653,15 @@ libs/Hermod/       The whole stack, as a submodule:
                                         connection, recovery, qlog) + TLS/ the TLS 1.3 handshake
                                         engine — see its README
                      Hermod/HTTP3/      HTTP/3 + QPack/ + WebSocket/ (RFC 6455) + WebTransport/
-                                        (draft-13) + the async facades Http3Client/Http3Server —
+                                        (draft-17) + the async facades Http3Client/Http3Server —
                                         see its README
-                     HermodTests/QUIC/  and HermodTests/HTTP3/ (390 tests, incl. RFC vectors,
+                     HermodTests/QUIC/  and HermodTests/HTTP3/ (490 tests, incl. RFC vectors,
                                         "evil" raw-QUIC peers and a seeded lossy link)
                    Namespaces are unchanged: org.GraphDefined.Vanaheimr.Hermod.Quic.* and
                    org.GraphDefined.Vanaheimr.Hermod.HTTP3.*
+libs/Styx/         What Hermod builds on, and what the two of them look for beside themselves:
+libs/TOTP.NET/     one-time passwords for Hermod, metrological CBOR for Styx. Nothing of either is
+libs/MetrologicalCBOR.NET/   used by QUIC or HTTP/3.
 tests/             Harnesses that drive H3Server as a separate process over real UDP — see its README
                      h3semantics/       RFC 9114 semantics, driven by .NET's HttpClient over msquic
                                         (a foreign stack: no ProjectReference to Hermod)

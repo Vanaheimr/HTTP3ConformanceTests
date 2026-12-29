@@ -1,8 +1,8 @@
 # HTTP/3 Conformance Tests — Implementation Plan
 
-**Goal:** a complete HTTP/3 stack (client + server) in C# on .NET 10, sitting directly on UDP
+**Goal:** a complete HTTP/3 stack (client + server) in C# on .NET 11, sitting directly on UDP
 sockets. No external dependencies — only the BCL (`System.Net.Sockets`,
-`System.Security.Cryptography`, `System.Buffers`).
+`System.Security.Cryptography`, `System.Buffers`), and BouncyCastle for the curves .NET lacks.
 
 **Reality check up front:** "HTTP/3 from scratch" effectively means "QUIC + TLS 1.3 from scratch".
 HTTP/3 (RFC 9114) itself is the smallest layer. The lion's share of the work is:
@@ -35,7 +35,7 @@ not a complete TLS stack.
 - `RSA` (PSS), `ECDsa` — verifying/creating CertificateVerify signatures
 - `X509Certificate2`, `X509Chain`, `CertificateRequest` — certificates (incl. self-signed for tests)
 
-**Gaps (checked via reflection in .NET 10):**
+**Gaps (checked via reflection in .NET 10, at the time):**
 - **X25519 / Ed25519 / X448 / Ed448**: **not** present in the BCL. ✅ **All four** come from
   BouncyCastle (`BouncyCastle.Cryptography`) — the only external crypto dependency: X25519 + X448
   behind `IKeyExchange`, Ed25519 + Ed448 as `Ed25519Signature`/`Ed448Signature`, each encapsulated
@@ -44,7 +44,7 @@ not a complete TLS stack.
   ChaCha20 block. ✅ **Done:** our own constant-time ChaCha20 block (`Crypto/ChaCha20.cs`,
   RFC 8439 §2.3) for the HP mask; the AEAD still comes from the BCL. `TLS_CHACHA20_POLY1305_SHA256`
   is negotiated (client offer + server preference) and confirmed live against Cloudflare.
-- **Present & surprisingly useful (.NET 10):** the complete PQC family `MLKem`, `MLDsa`
+- **Present & surprisingly useful (since .NET 10):** the complete PQC family `MLKem`, `MLDsa`
   (incl. `CompositeMLDsa`), `SlhDsa` — the PQ KEM part is thus BCL-native.
 - **We only write the protocol logic ourselves:** QUIC, TLS 1.3 handshake, QPACK, HTTP/3 —
   **not** the crypto primitives.
@@ -80,9 +80,9 @@ libs/Hermod/             # submodule
     Http3Tunnel.cs       # Extended-CONNECT tunnel (RFC 8441/9220)
     QPack/               # QPACK (RFC 9204): static table, Huffman, static + dynamic encoder/decoder
     WebSocket/           # RFC 6455 framing (copies from Hermod.HTTP2, only the namespace swapped)
-    WebTransport/        # WebTransport over HTTP/3 (draft-13): session/streams/capsules/manager
+    WebTransport/        # WebTransport over HTTP/3 (draft-17): session/streams/capsules/manager
   HermodTests/QUIC/      # mirrors Hermod/QUIC/
-  HermodTests/HTTP3/     # 390 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
+  HermodTests/HTTP3/     # 490 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
                          # WebTransport/ Robustness/ — RFC vectors, "evil" raw-QUIC peers,
                          # a seeded lossy link (drop/reorder/duplicate)
   HermodTests/Helpers/   # Expect/Hex/FakeTimeProvider/LossyNetwork, shared by both areas
@@ -102,7 +102,7 @@ Usings in #region Usings blocks.
 
 ## Phases
 
-**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **823 tests green** (433 QUIC + 390 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
+**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1031 tests green** (541 QUIC + 490 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
 M1–M3 reached (M1: live handshake against cloudflare-quic.com · M2: real `GET` → status 200 +
 126 KB HTML · M3: our own HTTP/3 server, the `H3Get` client fetches status 200 over real localhost
 UDP), phases 0–9 complete, client interop against 8 foreign QUIC stacks.
@@ -133,7 +133,7 @@ Two of those RFC violations (§13.3 and RFC 9002 §6.2.2.1) were found by the ne
 could not have been found by the previous perfect in-process link at all.
 
 ### ✅ Phase 0 — Setup & primitives (small)
-- ✅ Create solution + projects, .NET 10, `net10.0`, nullable, `AllowUnsafeBlocks` only where needed.
+- ✅ Create solution + projects, .NET 10, `net10.0` (`net11.0` since 2026-11-19), nullable, `AllowUnsafeBlocks` only where needed.
 - ✅ **VarInt** (RFC 9000 §16): encode/decode, 1/2/4/8 bytes. Trivial, but needed everywhere.
 - ✅ Span-based `BufferReader`/`BufferWriter`, `ArrayPool`-based buffer management.
 - ✅ Unit-test scaffolding; test against RFC test vectors from day 1.
@@ -292,7 +292,9 @@ Without this phase everything only works in the lab; with packet loss the handsh
 
 ### ✅ Phase 7 — HTTP/3 (RFC 9114) — feature audit complete
 Deliberately left open: server push (MAY), classic CONNECT proxying.
-- ✅ **WebTransport over HTTP/3** (draft-ietf-webtrans-http3-13) — the complete draft incl. flow control:
+- ✅ **WebTransport over HTTP/3** — the complete draft incl. flow control. Built on
+  draft-ietf-webtrans-http3-13, which this section describes; draft-17 since 2026-12-29, see
+  "WebTransport is at draft-17" below:
   - **Session establishment** (§3): Extended CONNECT with `:protocol = webtransport`; gating via
     SETTINGS_WT_MAX_SESSIONS (0x14e9cd29) + ENABLE_CONNECT_PROTOCOL + H3/QUIC datagrams (§3.1);
     without datagrams ⇒ malformed; unknown resource ⇒ 404; above WT_MAX_SESSIONS ⇒
@@ -330,7 +332,7 @@ Deliberately left open: server push (MAY), classic CONNECT proxying.
     WT sessions). **Live over UDP:** `H3Get --webtransport` against `H3Server` — session, datagram
     echo, uni/bidi stream (echo), clean shutdown, WT protocol `echo-v2` negotiated out of
     `echo-v3, echo-v2, echo-v1`, keying-material export byte-identical in both processes; all other
-    sample modes + Cloudflare regression-free. **With this, draft-webtrans-http3-13 is COMPLETE.**
+    sample modes + Cloudflare regression-free. **With this, draft-webtrans-http3-13 was COMPLETE.**
 - ✅ **RESET_STREAM_AT (draft-ietf-quic-reliable-stream-reset-08)** — stream reset with guaranteed
   partial delivery (the foundation for the WebTransport stream prefix arriving despite a reset):
   - **Transport parameter** `reset_stream_at` (0x1d, empty value): announces receive readiness
@@ -1134,7 +1136,8 @@ Library options for the primitive gaps (v2), weighed pragmatically:
   (`H3Server --ed448` + `H3Get -k` → signature verified, status 200). Not found in the field
   (the WebPKI issues no Ed448 certificates), hence pure completeness.
 - **PQ signatures (ML-DSA/SLH-DSA)**: `MLDsa`/`SlhDsa`/`CompositeMLDsa` are already present in
-  .NET 10 — usable once the WebPKI issues PQ certificates. Watch until then.
+  .NET since 10 — and `MLDsa` is in use here (`H3Server --mldsa`). What is
+  missing is a WebPKI that issues such certificates. Watch until then.
 
 **Design note:** put crypto calls in the QUIC layer behind a narrow interface
 (`IPacketProtection`: Seal/Open/HeaderMask; analogous for key exchange and signatures) so that
@@ -1145,13 +1148,13 @@ new suites/groups are pluggable without changes to the transport code.
 *(Historical v1 omissions since retrofitted: ChaCha20-Poly1305, X25519/X448/hybrid PQ, 0-RTT and
 the dynamic QPACK table have long been implemented — see the crypto roadmap and phases 6/9.
 Likewise ALL HTTP/3 extensions: Priorities (9218), WebSockets (9220), HTTP datagrams (9297/9221),
-WebTransport (draft-13) — see phase 7.)*
+WebTransport — see phase 7 — and Encrypted Client Hello.)*
 
 - **No** server push (MAY; PUSH frames/streams are rejected with validation), **no** classic
   CONNECT proxying (valid CONNECT without :protocol ⇒ 501).
 - **No** CUBIC/BBR (NewReno suffices), **no** multipath extension.
 - No HTTP/1.1/2 fallback, no Alt-Svc handling — pure HTTP/3.
-- WebTransport (draft-13) is meanwhile FULLY implemented — including the once-open edge pieces
+- WebTransport is meanwhile FULLY implemented — including the once-open edge pieces
   RESET_STREAM_AT, WT protocol negotiation (§3.3) and the keying-material exporter (§4.7), see
   phase 7.
 
@@ -1396,6 +1399,33 @@ without the #196 fix they failed in 36 of 36. Merged at Hermod 1d2c5866.
 Every part of #223 and #224, taken out alone, fails a test, and so does each path #225 covers.
 Merged at Hermod 244cbfeb (365 → 373 HTTP/3, 429 → 431 QUIC tests).
 
+**Encrypted Client Hello** ([Hermod#513](https://github.com/Vanaheimr/Hermod/pull/513),
+[#514](https://github.com/Vanaheimr/Hermod/pull/514), [#517](https://github.com/Vanaheimr/Hermod/pull/517),
+[#529](https://github.com/Vanaheimr/Hermod/pull/529)): RFC 9849 with the HPKE of .NET 11. The client
+encrypts the ClientHello with the name it asks for. `Http3Client` finds the configurations in the HTTPS
+records of the server, retries once with its `retry_configs`, and sends GREASE where it has none. The
+server does shared mode. Left over: a client that offers ECH offers no resumption ticket (§6.1.2 wants
+the PSK in the inner hello and a GREASE one in the outer), and the interop matrix has no server with ECH.
+
+**Three bounds that were missing** ([Hermod#557](https://github.com/Vanaheimr/Hermod/pull/557), [#558](https://github.com/Vanaheimr/Hermod/pull/558),
+[#559](https://github.com/Vanaheimr/Hermod/pull/559), 2026-12-29), all on what a connection may use up:
+- CRYPTO data goes through one window: at most 128 KiB ahead and 1024 pieces, past that
+  CRYPTO_BUFFER_EXCEEDED (RFC 9000 §7.5). What has arrived is no longer taken back by a retransmission
+  cut differently;
+- at most twice as many HTTP/3 handlers run on a connection as the client may have requests open at
+  first, those of reset requests included, as in HTTP/2;
+- the limits of the AEAD hold (RFC 9001 §6.6), and the send keys are updated by themselves after 2^22
+  packets. `InitiateKeyUpdate` keeps to §6.1, and late packets of the previous phase are read again.
+
+**WebTransport is at draft-17** ([Hermod#560](https://github.com/Vanaheimr/Hermod/pull/560), 2026-12-29), the one with the codepoint meant for the RFC. The
+SETTINGS decide which draft a session speaks (§7.1): 17, 15, 13 or 07. Chrome 159 and Edge 159 speak
+07 and pass 8/8; `H3Get --webtransport` speaks 17. New are WT_DRAIN_SESSION, 405 and 403, the
+`origin` hook, WT_ALPN_ERROR and the need for `reset_stream_at`. Reading the draft against the code
+also showed what was missing before: nobody counted a session's data, so its flow control bounded
+nothing; a stream reset before its header went out never told the peer whose it was; malformed
+capsules and session IDs went unanswered. 76 new tests; with the new checks switched off, 34 fail.
+No foreign draft-17 peer has been tried: none is known here yet.
+
 **Open, roughly by value:**
 
 1. **CPU per packet: the gap to Kestrel, and the RTT under load** — after #174–#176 Kestrel still
@@ -1404,7 +1434,9 @@ Merged at Hermod 244cbfeb (365 → 373 HTTP/3, 429 → 431 QUIC tests).
    share left is the GC, 22 % of the thread: arrays that live exactly one round trip, a datagram
    per packet and a copy per STREAM frame kept for retransmission. Pooling them reaches into the
    send path and the hosts' API.
-2. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
+2. **A foreign draft-17 WebTransport peer** — both ends of every draft-17 session so far are ours.
+3. **ECH together with resumption**, and a public server with ECH in the interop matrix.
+4. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
    certificate in its own NSS store, so it needs a different setup path than `tools/browser-interop.ps1`.
 
 ## References
@@ -1416,5 +1448,7 @@ Merged at Hermod 244cbfeb (365 → 373 HTTP/3, 429 → 431 QUIC tests).
 - RFC 9114 — HTTP/3
 - RFC 9204 — QPACK (+ RFC 7541 Appendix B: Huffman table)
 - RFC 9369 — QUIC Version 2 (for awareness only; v1 suffices)
+- RFC 9849 — TLS Encrypted Client Hello (+ RFC 9180 HPKE, RFC 9460 HTTPS records)
+- draft-ietf-webtrans-http3-17 — WebTransport over HTTP/3
 - Reference implementations for lookup (not as dependencies!):
   quiche (Cloudflare, Rust), ngtcp2 (C), quic-go (Go), msquic (C).

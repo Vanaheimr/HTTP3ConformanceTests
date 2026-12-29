@@ -15,9 +15,10 @@
       --enable-features=EnableWebTransportDraft07   Chrome's WebTransport client offers draft-02 by
                                                     default and hides draft-07 behind this flag
                                                     (net/quic/dedicated_web_transport_http3_client.cc).
-                                                    We implement draft-13, whose handshake matches
-                                                    draft-07's, so without the flag the browser refuses
-                                                    the session with net::ERR_METHOD_NOT_SUPPORTED.
+                                                    We implement draft-17 and still take the drafts
+                                                    back to 07, but not 02, so without the flag the
+                                                    browser refuses the session with
+                                                    net::ERR_METHOD_NOT_SUPPORTED.
 
     The certificate is deliberately short-lived: WebTransport authenticates it by hash
     (serverCertificateHashes), and that only accepts an ECDSA P-256 certificate valid for at most 14

@@ -45,7 +45,7 @@ pwsh tools/browser-interop.ps1 -Browser edge -MlKem
 
 ## Client interop matrix
 
-As of **2026-07-23** — 8 independent QUIC implementations, each returning 2xx/3xx with full
+As of **2026-12-29** — 8 independent QUIC implementations, each returning 2xx/3xx with full
 certificate validation:
 
 | Target | Foreign stack | Group / Suite / Cert | Result |
@@ -76,13 +76,13 @@ Our `H3Server` passes against three independent foreign client stacks:
 |---|---|---|
 | `curl` 8.23 (Windows, curl.se) | **ngtcp2** + nghttp3 + LibreSSL | `GET /` (200), `POST /echo` (byte-exact echo), `GET /big` (300 KB), `GET /hints` (103 Early Hints + 200 + trailers), connection reuse |
 | `curl` 8.14 (WSL/Debian) | **OpenSSL-3.5-QUIC** + nghttp3 | same tests across the WSL2 NAT boundary (host IP from `ip route`); 96/96 requests, see below |
-| Chrome 158 / Edge 158 (headless) | **Chromium QUIC** (quiche) + BoringSSL | 8/8 checks below, both browsers, incl. WebTransport |
+| Chrome 159 / Edge 159 (headless) | **Chromium QUIC** (quiche) + BoringSSL | 8/8 checks below, both browsers, incl. WebTransport |
 
-### Browser self-test (as of 2026-12-05)
+### Browser self-test (as of 2026-12-29)
 
 `GET /browser` serves a page whose JS runs the battery and POSTs its verdict to `/report`, which the
-server prints — so the server log is the record and nothing has to scrape a DOM. Chrome 158 and
-Edge 158 both report:
+server prints — so the server log is the record and nothing has to scrape a DOM. Chrome 159 and
+Edge 159 both report:
 
 | Check | What it exercises |
 |---|---|
@@ -94,8 +94,8 @@ Edge 158 both report:
 | WebTransport datagram / bidi / uni | echo over all three stream shapes, plus the keying-material export |
 
 The **PQ hybrid** `X25519MLKEM768` as well: with `-MlKem` the script starts the server with `--mlkem`,
-and Chrome 158 and Edge 158 offer the hybrid by default, so it wins the negotiation on every
-connection (8/8 and every handshake `X25519MlKem768`, both browsers, 2026-12-05; first seen with
+and Chrome 159 and Edge 159 offer the hybrid by default, so it wins the negotiation on every
+connection (8/8 and every handshake `X25519MlKem768`, both browsers, 2026-12-29; first seen with
 Chrome 150 on 2026-07-30).
 
 **What the browsers exercise that `curl` did not.** Chrome deliberately scrambles its ClientHello for
@@ -110,7 +110,8 @@ CRYPTO reassembly and unknown-parameter handling take that unchanged.
   startup, and `--cert` keeps the key across restarts so the pin stays valid.
 - `--enable-features=EnableWebTransportDraft07` — Chrome's WebTransport client offers **draft-02** by
   default and hides draft-07 behind this flag (`net/quic/dedicated_web_transport_http3_client.cc`).
-  We implement draft-13, whose handshake matches draft-07's.
+  We implement draft-17 and the drafts before it, and the SETTINGS of both sides decide
+  (§7.1): with the browsers that is draft-07, as the server's log says.
 
 WebTransport additionally authenticates the certificate by hash rather than through the Web PKI, and
 that path only accepts an ECDSA P-256 certificate valid for at most **14 days** — hence
