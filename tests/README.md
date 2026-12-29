@@ -29,7 +29,7 @@ see [What this found](#what-this-found).
 
 The in-process unit and integration tests — RFC 9000/9001/9002/9114/9204 vectors, the TLS 1.3 key
 schedule, QPACK, the frame state machine, "evil" raw-QUIC peers, a seeded lossy link — live with the
-stack in Hermod (`HermodTests/HTTP3/`, 492 tests) and are what `ci.yml` gates on. They are far more
+stack in Hermod (`HermodTests/HTTP3/`, 529 tests) and are what `ci.yml` gates on. They are far more
 thorough than anything here. What they cannot be is *independent*: both ends of every one of them
 is our own code, sharing one reading of the RFCs and one set of bugs.
 
@@ -307,6 +307,21 @@ otherwise touches only connections that just received something. So a silent con
 probe timeout waits for as long as another connection keeps it busy. No harness here runs
 against it. It is listed in PLAN.md.
 
+**`h3semantics`: most handshakes with msquic were never complete.** ✅ Fixed.
+
+All checks were green, and still most connections from msquic were never complete at the server. It
+showed on 2026-12-29, when a change to 0-RTT made the server hold a `POST` until the handshake is
+complete: nearly all of them hung, 15 of the 16 on fresh connections. The qlog had no Finished from the
+client, and no HANDSHAKE_DONE from us.
+
+msquic sends 1-RTT packets while it still checks the server's certificate. Our server had the keys,
+processed them and acknowledged them. RFC 9001 §5.7 forbids both before the handshake is complete,
+and an acknowledged 1-RTT packet tells the client that it is (§4.1.2): msquic dropped its Handshake
+keys, and the Finished with them. Nothing depended on it, so nothing failed. What did depend on it
+was not tested: with a client certificate required, a client that sent neither one nor a Finished had
+its requests handled. Fixed in [Hermod#568](https://github.com/Vanaheimr/Hermod/pull/568): such packets wait for the Finished. No check here
+looks at the handshake itself; the regression tests are in Hermod.
+
 ## Benchmarks (h3bench)
 
 ```bash
@@ -316,7 +331,7 @@ dotnet run --project samples/H3Server -- 4433
 dotnet run --project tests/h3bench --configuration Release
 ```
 
-Everything else in this repository has a number behind it — 1054 in-process tests, 42/42 harness checks,
+Everything else in this repository has a number behind it — 1100 in-process tests, 42/42 harness checks,
 8 foreign stacks, Chrome and Edge 8/8. Performance had none, which made "readable rather than fast"
 an assumption rather than a finding. Loopback measures our packet handling, framing and crypto, not
 a network, and the msquic client's cost sits inside every figure: comparing two runs of this file is

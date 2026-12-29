@@ -301,7 +301,9 @@ while (true)
             webTransportHandler: HandleWebTransport,
             webTransportProtocolSelector: SelectWebTransportProtocol, // draft §3.3
             validatedRetry: validatedRetry,
-            clientCertificate: clientCertificates), from);
+            clientCertificate: clientCertificates,
+            // RFC 8470 §3: 0-RTT requests may be replays. No GET here has a side effect, so they go ahead.
+            acceptEarlyData: request => request.Method.IsSafe), from);
         connections.Add(conn);
         Console.WriteLine($"New connection from {from}");
     }

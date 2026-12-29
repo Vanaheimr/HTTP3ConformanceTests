@@ -20,12 +20,12 @@ Everything below is repeatable from a clean checkout with the command next to it
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
 | `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 159 / Edge 159** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
-| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **492 tests** (562 more for QUIC) |
+| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **529 tests** (571 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
 
 On the other side of those rows sits code nobody here wrote: eight public QUIC stacks, two
 independent `curl` builds, Chromium's QUICHE in two browsers, and msquic driving our own server.
-That is the point of the table. The 492 in-process tests are the more thorough half of the coverage
+That is the point of the table. The 529 in-process tests are the more thorough half of the coverage
 and they gate every push — but they cannot disagree with us, because both ends of every one of them
 are our own code, sharing one reading of the RFCs and one set of bugs.
 
@@ -339,13 +339,20 @@ API and the internals, read the READMEs next to it.
 - **0-RTT (early data):** if the ticket allows 0-RTT, the client sends the `early_data` extension and
   derives the `client_early_traffic_secret`. The HTTP/3 request is sent **before** handshake
   completion as a **0-RTT packet** (long header 0x01, its own key set in the application PN space);
-  the server confirms early_data in the EncryptedExtensions and processes the request immediately.
-  **Live:** `H3Get --zerortt` against `cloudflare-quic.com` → **"0-RTT ACCEPTED"**, 126 KB, status 200
-  (no round trip before the request); likewise against `H3Server` over UDP.
+  the server confirms early_data in the EncryptedExtensions. Until the handshake brings new ones, the
+  client keeps to the limits and SETTINGS it remembers with the ticket (RFC 9000 §7.4.1, RFC 9114
+  §7.2.4.2), and it sends no request with an unsafe method early (RFC 8470 §4).
+  **Live:** `H3Get --zerortt` against `cloudflare-quic.com` → **"0-RTT ACCEPTED"**, 4 0-RTT packets
+  sent, status 200 (no round trip before the request); likewise against `H3Server` over UDP. The count
+  is there because the flag alone proved nothing: until 2026-12-29 0-RTT was accepted, but no 0-RTT
+  packet left.
+- **What the server does with an early request** (RFC 8470 §3): it may be a replay, so by default it
+  waits for the end of the handshake. `acceptEarlyData` of `Http3ServerConnection` says which may go
+  ahead; `H3Server` lets those with a safe method.
 - **0-RTT rejection → 1-RTT retry** (RFC 9001 §4.6.2): if the server rejects early_data, normal loss
   recovery already applies thanks to the shared application PN space; additionally the client
-  **proactively** moves the 0-RTT frames into the 1-RTT retransmit queue on detected rejection
-  (without PTO delay, without double-sending). The request thus gets through even on rejection —
+  **proactively** takes the data back on detected rejection and sends it anew over 1-RTT, by the
+  server's limits of today (without PTO delay, without double-sending). The request thus gets through even on rejection —
   verified in-process (server rejects ⇒ status 200 over 1-RTT). The **Handshake key discard** also
   stays correct on this path: confirmation via 1-RTT ACK (§4.1.2) counts only real 1-RTT packets
   (never a 0-RTT packet, although both share the same PN space), so a 0-RTT ACK never confirms the
@@ -655,7 +662,7 @@ libs/Hermod/       The whole stack, as a submodule:
                      Hermod/HTTP3/      HTTP/3 + QPack/ + WebSocket/ (RFC 6455) + WebTransport/
                                         (draft-17) + the async facades Http3Client/Http3Server —
                                         see its README
-                     HermodTests/QUIC/  and HermodTests/HTTP3/ (492 tests, incl. RFC vectors,
+                     HermodTests/QUIC/  and HermodTests/HTTP3/ (529 tests, incl. RFC vectors,
                                         "evil" raw-QUIC peers and a seeded lossy link)
                    Namespaces are unchanged: org.GraphDefined.Vanaheimr.Hermod.Quic.* and
                    org.GraphDefined.Vanaheimr.Hermod.HTTP3.*

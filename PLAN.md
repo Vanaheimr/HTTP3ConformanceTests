@@ -82,7 +82,7 @@ libs/Hermod/             # submodule
     WebSocket/           # RFC 6455 framing (copies from Hermod.HTTP2, only the namespace swapped)
     WebTransport/        # WebTransport over HTTP/3 (draft-17): session/streams/capsules/manager
   HermodTests/QUIC/      # mirrors Hermod/QUIC/
-  HermodTests/HTTP3/     # 492 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
+  HermodTests/HTTP3/     # 529 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
                          # WebTransport/ Robustness/ — RFC vectors, "evil" raw-QUIC peers,
                          # a seeded lossy link (drop/reorder/duplicate)
   HermodTests/Helpers/   # Expect/Hex/FakeTimeProvider/LossyNetwork, shared by both areas
@@ -102,7 +102,7 @@ Usings in #region Usings blocks.
 
 ## Phases
 
-**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1054 tests green** (562 QUIC + 492 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
+**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1100 tests green** (571 QUIC + 529 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
 M1–M3 reached (M1: live handshake against cloudflare-quic.com · M2: real `GET` → status 200 +
 126 KB HTML · M3: our own HTTP/3 server, the `H3Get` client fetches status 200 over real localhost
 UDP), phases 0–9 complete, client interop against 8 foreign QUIC stacks.
@@ -925,7 +925,8 @@ the zero-allocation path, UDP batching and window auto-tuning likewise.)*
     space), **0-RTT packets** (long header 0x01) — the client sends the HTTP/3 request as early
     data **before** handshake completion, the server accepts and processes it. Byte-exact interop
     **live against cloudflare-quic.com** (`H3Get --zerortt` → "0-RTT ACCEPTED", 126 KB, status 200)
-    plus our own server over UDP + an in-process test.
+    plus our own server over UDP + an in-process test. *(Corrected 2026-12-29: accepted it was, but
+    the request left in 1-RTT packets, see Hermod#569 below.)*
     **Discarding 0-RTT keys** (RFC 9001 §4.9.3): the client discards its 0-RTT key set as soon as
     the 1-RTT keys are installed (`MaybeInstallApplicationKeys`, client only) — after that it sends
     no more 0-RTT packets (§5.6) and never receives any itself, the keys are useless; immediate
@@ -1430,6 +1431,19 @@ nothing; a stream reset before its header went out never told the peer whose it 
 capsules and session IDs went unanswered. 76 new tests; with the new checks switched off, 34 fail.
 No foreign draft-17 peer has been tried: none is known here yet.
 
+**0-RTT sends its request early** ([Hermod#569](https://github.com/Vanaheimr/Hermod/pull/569), 2026-12-29). It was negotiated and accepted before,
+but the client knew no limits until the server's transport parameters were in, so its window was 0 and
+no 0-RTT packet left. Tests and `H3Get` asked for the flag, not for the packets. The client now keeps to
+the limits and SETTINGS remembered with the ticket, sends nothing unsafe early, and takes the data back
+after a rejection or a Retry. The server takes early data only where it has lowered nothing since, and
+by default no request is handled before the handshake is complete (RFC 8470 §3). 42 new tests; each of 16
+protections switched off by itself makes at least one fail.
+
+**The server waits for the client's Finished** ([Hermod#568](https://github.com/Vanaheimr/Hermod/pull/568), 2026-12-29). It processed and acknowledged
+1-RTT packets before, which RFC 9001 §5.7 forbids. A client without the certificate the server required
+had its requests handled, and most handshakes with msquic were never complete at the server. `h3semantics` brought it up
+while #569 was tested, see [tests/README.md](tests/README.md#what-this-found). 4 new tests; without the check all 4 fail.
+
 **Open, roughly by value:**
 
 1. **CPU per packet: the gap to Kestrel, and the RTT under load** — after #174–#176 Kestrel still
@@ -1439,9 +1453,8 @@ No foreign draft-17 peer has been tried: none is known here yet.
    per packet and a copy per STREAM frame kept for retransmission. Pooling them reaches into the
    send path and the hosts' API.
 2. **A foreign draft-17 WebTransport peer** — both ends of every draft-17 session so far are ours.
-3. **0-RTT sends nothing early.** It is negotiated and accepted, but the client takes no limits from the
-   ticket (RFC 9000 §7.4.1), so its window is 0 and the request leaves in a 1-RTT packet after all.
-   Found on 2026-12-29 with #563, by looking at the packets; the fix is being worked on.
+3. **0-RTT and resumption in `Http3Client`** — the async client takes no ticket, so both need
+   `Http3ClientConnection` so far.
 4. **A public server with ECH** in the interop matrix.
 5. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
    certificate in its own NSS store, so it needs a different setup path than `tools/browser-interop.ps1`.

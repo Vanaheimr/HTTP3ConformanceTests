@@ -50,6 +50,7 @@ bool migrate = args.Contains("--migrate");
 string? postBody = args.FirstOrDefault(a => a.StartsWith("--post=", StringComparison.Ordinal))?["--post=".Length..];
 var rng = new Random(1234);
 int dropped = 0;
+int zeroRttPackets = 0; // sent (--zerortt)
 
 // The interop matrix used to live here behind --interop. It is now tests/h3interop, so that what
 // this repository checks is a list of named things rather than a list of flags on one sample.
@@ -207,7 +208,8 @@ if (args.Contains("--resume") || zeroRtt)
     Console.WriteLine(zeroRtt ? "\n== 0-RTT (early data) ==" : "\n== Session resumption ==");
     http3.KeepAliveInterval = TimeSpan.FromMilliseconds(200);
     var ticketWait = Stopwatch.StartNew();
-    while (ticketWait.Elapsed.TotalSeconds < 4 && http3.NewSessionTickets.Count == 0)
+    // 0-RTT goes by the server's SETTINGS, too (RFC 9114 §7.2.4.2): the ticket has them once they are in.
+    while (ticketWait.Elapsed.TotalSeconds < 4 && http3.NewSessionTickets is not [{ ApplicationState: not null }, ..])
         Exchange();
 
     Console.WriteLine($"  (Diagnostics: {http3.Quic.NewSessionTicketMessagesSeen} NST message(s) received, "
@@ -236,7 +238,7 @@ if (args.Contains("--resume") || zeroRtt)
         // without waiting for ServerHello/Finished (0 round trips until the request).
         resumed.InitializeHttp3();
         resumeStream = resumed.SendRequest(Http3Request.Get(host, path));
-        Console.WriteLine("→ HTTP/3 GET sent as 0-RTT early data (before handshake completion).");
+        Console.WriteLine("→ HTTP/3 GET queued before the handshake.");
     }
     else
     {
@@ -262,8 +264,8 @@ if (args.Contains("--resume") || zeroRtt)
 
     if (zeroRtt)
         Console.WriteLine(resumed.EarlyDataAccepted
-            ? "✓ 0-RTT ACCEPTED — the request ran as early data (no round trip until the request)."
-            : "○ Server declined 0-RTT — the request was answered regularly over 1-RTT.");
+            ? $"✓ 0-RTT ACCEPTED — {zeroRttPackets} 0-RTT packet(s) sent, no round trip until the request."
+            : $"○ Server declined 0-RTT ({zeroRttPackets} packet(s) sent) — the request was answered regularly over 1-RTT.");
     else
         Console.WriteLine(resumed.ResumptionAccepted
             ? "  (via resumption, no certificate)" : "  (regular handshake)");
@@ -612,6 +614,7 @@ void ExchangeWith(Http3ClientConnection conn, Socket sock)
     conn.CheckTimeouts(); // loss detection/PTO
     foreach (byte[] datagram in conn.GetDatagramsToSend())
     {
+        if ((datagram[0] & 0xf0) == 0xd0) zeroRttPackets++; // QUIC v1: long header, type 0-RTT
         if (Drop()) continue; // outgoing loss
         sock.SendTo(datagram, remote);
     }
