@@ -82,7 +82,7 @@ libs/Hermod/             # submodule
     WebSocket/           # RFC 6455 framing (copies from Hermod.HTTP2, only the namespace swapped)
     WebTransport/        # WebTransport over HTTP/3 (draft-17): session/streams/capsules/manager
   HermodTests/QUIC/      # mirrors Hermod/QUIC/
-  HermodTests/HTTP3/     # 490 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
+  HermodTests/HTTP3/     # 492 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
                          # WebTransport/ Robustness/ — RFC vectors, "evil" raw-QUIC peers,
                          # a seeded lossy link (drop/reorder/duplicate)
   HermodTests/Helpers/   # Expect/Hex/FakeTimeProvider/LossyNetwork, shared by both areas
@@ -102,7 +102,7 @@ Usings in #region Usings blocks.
 
 ## Phases
 
-**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1031 tests green** (541 QUIC + 490 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
+**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1054 tests green** (562 QUIC + 492 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
 M1–M3 reached (M1: live handshake against cloudflare-quic.com · M2: real `GET` → status 200 +
 126 KB HTML · M3: our own HTTP/3 server, the `H3Get` client fetches status 200 over real localhost
 UDP), phases 0–9 complete, client interop against 8 foreign QUIC stacks.
@@ -1404,8 +1404,12 @@ Merged at Hermod 244cbfeb (365 → 373 HTTP/3, 429 → 431 QUIC tests).
 [#529](https://github.com/Vanaheimr/Hermod/pull/529)): RFC 9849 with the HPKE of .NET 11. The client
 encrypts the ClientHello with the name it asks for. `Http3Client` finds the configurations in the HTTPS
 records of the server, retries once with its `retry_configs`, and sends GREASE where it has none. The
-server does shared mode. Left over: a client that offers ECH offers no resumption ticket (§6.1.2 wants
-the PSK in the inner hello and a GREASE one in the outer), and the interop matrix has no server with ECH.
+server does shared mode. Since [Hermod#563](https://github.com/Vanaheimr/Hermod/pull/563) (2026-12-29)
+a client that offers ECH offers its resumption ticket, too: the PSK goes into the inner hello and a GREASE
+one into the outer (§6.1.2), so that the outer shows whose ticket it is to nobody. The server takes early
+data only by the cipher suite of the ticket, and never after a HelloRetryRequest. 23 new tests; with the
+new rules switched off, 10 and 11 of the 21 on the handshake fail. Left over: the interop matrix has no
+server with ECH.
 
 **Three bounds that were missing** ([Hermod#557](https://github.com/Vanaheimr/Hermod/pull/557), [#558](https://github.com/Vanaheimr/Hermod/pull/558),
 [#559](https://github.com/Vanaheimr/Hermod/pull/559), 2026-12-29), all on what a connection may use up:
@@ -1435,8 +1439,11 @@ No foreign draft-17 peer has been tried: none is known here yet.
    per packet and a copy per STREAM frame kept for retransmission. Pooling them reaches into the
    send path and the hosts' API.
 2. **A foreign draft-17 WebTransport peer** — both ends of every draft-17 session so far are ours.
-3. **ECH together with resumption**, and a public server with ECH in the interop matrix.
-4. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
+3. **0-RTT sends nothing early.** It is negotiated and accepted, but the client takes no limits from the
+   ticket (RFC 9000 §7.4.1), so its window is 0 and the request leaves in a 1-RTT packet after all.
+   Found on 2026-12-29 with #563, by looking at the packets; the fix is being worked on.
+4. **A public server with ECH** in the interop matrix.
+5. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
    certificate in its own NSS store, so it needs a different setup path than `tools/browser-interop.ps1`.
 
 ## References

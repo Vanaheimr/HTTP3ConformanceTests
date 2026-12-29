@@ -20,12 +20,12 @@ Everything below is repeatable from a clean checkout with the command next to it
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
 | `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 159 / Edge 159** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
-| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **490 tests** (541 more for QUIC) |
+| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **492 tests** (562 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
 
 On the other side of those rows sits code nobody here wrote: eight public QUIC stacks, two
 independent `curl` builds, Chromium's QUICHE in two browsers, and msquic driving our own server.
-That is the point of the table. The 490 in-process tests are the more thorough half of the coverage
+That is the point of the table. The 492 in-process tests are the more thorough half of the coverage
 and they gate every push — but they cannot disagree with us, because both ends of every one of them
 are our own code, sharing one reading of the RFCs and one set of bugs.
 
@@ -470,9 +470,9 @@ API and the internals, read the READMEs next to it.
   ClientHello with the name it asks for, and shows only the server's public name. `Http3Client`
   finds the configurations in the HTTPS records of a DNS client given to it (RFC 9460), retries once
   with the `retry_configs` of a server it has authenticated for the public name, and sends a GREASE
-  extension where it has no configuration. Server in shared mode (`EchServerOptions`). A client that
-  offers ECH offers no resumption ticket. The samples have no switch for it; what covers it are the
-  tests in Hermod (`HermodTests/QUIC/Tls/Ech*Tests.cs`, `HermodTests/HTTP3/Security/`)
+  extension where it has no configuration. Server in shared mode (`EchServerOptions`). A resumption
+  ticket goes along in the encrypted ClientHello, and a GREASE one in the outer. The samples have no
+  switch for ECH; what covers it are the tests in Hermod (`HermodTests/QUIC/Tls/Ech*Tests.cs`, `HermodTests/HTTP3/Security/`)
 - **RESET_STREAM_AT (draft-ietf-quic-reliable-stream-reset):** stream reset with guaranteed partial
   delivery — the reason a receiver still sees the critical stream prefix (e.g. the WebTransport
   stream header) despite an abort. Transport parameter `reset_stream_at` (0x1d, empty value, on by
@@ -655,7 +655,7 @@ libs/Hermod/       The whole stack, as a submodule:
                      Hermod/HTTP3/      HTTP/3 + QPack/ + WebSocket/ (RFC 6455) + WebTransport/
                                         (draft-17) + the async facades Http3Client/Http3Server —
                                         see its README
-                     HermodTests/QUIC/  and HermodTests/HTTP3/ (490 tests, incl. RFC vectors,
+                     HermodTests/QUIC/  and HermodTests/HTTP3/ (492 tests, incl. RFC vectors,
                                         "evil" raw-QUIC peers and a seeded lossy link)
                    Namespaces are unchanged: org.GraphDefined.Vanaheimr.Hermod.Quic.* and
                    org.GraphDefined.Vanaheimr.Hermod.HTTP3.*
