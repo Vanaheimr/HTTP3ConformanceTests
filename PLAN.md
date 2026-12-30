@@ -82,7 +82,7 @@ libs/Hermod/             # submodule
     WebSocket/           # RFC 6455 framing (copies from Hermod.HTTP2, only the namespace swapped)
     WebTransport/        # WebTransport over HTTP/3 (draft-17): session/streams/capsules/manager
   HermodTests/QUIC/      # mirrors Hermod/QUIC/
-  HermodTests/HTTP3/     # 529 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
+  HermodTests/HTTP3/     # 550 tests: Api/ Connection/ Messages/ QPack/ Security/ Tunnels/
                          # WebTransport/ Robustness/ — RFC vectors, "evil" raw-QUIC peers,
                          # a seeded lossy link (drop/reorder/duplicate)
   HermodTests/Helpers/   # Expect/Hex/FakeTimeProvider/LossyNetwork, shared by both areas
@@ -102,7 +102,7 @@ Usings in #region Usings blocks.
 
 ## Phases
 
-**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1100 tests green** (571 QUIC + 529 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
+**Status legend:** ✅ done · 🔶 partial · ⬜ open. Current state: **1121 tests green** (571 QUIC + 550 HTTP/3, both in HermodTests since the move) plus **42/42** out-of-process harness checks in `tests/`, milestones
 M1–M3 reached (M1: live handshake against cloudflare-quic.com · M2: real `GET` → status 200 +
 126 KB HTML · M3: our own HTTP/3 server, the `H3Get` client fetches status 200 over real localhost
 UDP), phases 0–9 complete, client interop against 8 foreign QUIC stacks.
@@ -1444,6 +1444,13 @@ protections switched off by itself makes at least one fail.
 had its requests handled, and most handshakes with msquic were never complete at the server. `h3semantics` brought it up
 while #569 was tested, see [tests/README.md](tests/README.md#what-this-found). 4 new tests; without the check all 4 fail.
 
+**`Http3Client` resumes and sends early** ([Hermod#573](https://github.com/Vanaheimr/Hermod/pull/573), 2026-12-30). Both needed
+`Http3ClientConnection` before, and a socket and a loop of one's own. A ticket in the constructor only
+resumes; early data takes `ConnectAndSendAsync`, a call of its own, as it can be replayed. The TLS client
+no longer offers a ticket that has expired or was issued for another server name (RFC 8446 §4.6.1): until
+now it offered every ticket it was given. 21 new tests, some through a relay that counts the 0-RTT
+packets; each of 10 rules switched off by itself makes at least one fail.
+
 **Open, roughly by value:**
 
 1. **CPU per packet: the gap to Kestrel, and the RTT under load** — after #174–#176 Kestrel still
@@ -1453,10 +1460,8 @@ while #569 was tested, see [tests/README.md](tests/README.md#what-this-found). 4
    per packet and a copy per STREAM frame kept for retransmission. Pooling them reaches into the
    send path and the hosts' API.
 2. **A foreign draft-17 WebTransport peer** — both ends of every draft-17 session so far are ours.
-3. **0-RTT and resumption in `Http3Client`** — the async client takes no ticket, so both need
-   `Http3ClientConnection` so far.
-4. **A public server with ECH** in the interop matrix.
-5. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
+3. **A public server with ECH** in the interop matrix.
+4. **Firefox** — not installed on the development machine. It ignores the Chromium flags and wants the
    certificate in its own NSS store, so it needs a different setup path than `tools/browser-interop.ps1`.
 
 ## References

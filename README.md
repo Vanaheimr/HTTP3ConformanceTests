@@ -20,12 +20,12 @@ Everything below is repeatable from a clean checkout with the command next to it
 | `dotnet run --project tests/h3interop` | our client against **8 public QUIC stacks** — quiche, nginx, Google, mvfst, lsquic, msquic, quic-go, Akamai — full chain + hostname validation, no `-k` | **8/8** reachable |
 | `pwsh tools/browser-interop.ps1 -Browser chrome` | **Chrome 159 / Edge 159** headless, incl. WebTransport; with `-MlKem` every connection over the post-quantum hybrid | **8/8** checks |
 | `curl --http3-only -k https://127.0.0.1:4433/` | **ngtcp2/LibreSSL** and **OpenSSL-QUIC** against our server — GET, POST, 300 KB, 103 + trailers | see [INTEROP.md](INTEROP.md) |
-| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **529 tests** (571 more for QUIC) |
+| `dotnet test libs/Hermod/HermodTests --filter FullyQualifiedName~Hermod.Tests.HTTP3` | the in-process suite that ships with the stack: RFC vectors, "evil" raw-QUIC peers, a seeded lossy link | **550 tests** (571 more for QUIC) |
 | `dotnet run --project tests/h3bench` | throughput, latency percentiles, concurrency scaling | numbers, no verdict |
 
 On the other side of those rows sits code nobody here wrote: eight public QUIC stacks, two
 independent `curl` builds, Chromium's QUICHE in two browsers, and msquic driving our own server.
-That is the point of the table. The 529 in-process tests are the more thorough half of the coverage
+That is the point of the table. The 550 in-process tests are the more thorough half of the coverage
 and they gate every push — but they cannot disagree with us, because both ends of every one of them
 are our own code, sharing one reading of the RFCs and one set of bugs.
 
@@ -118,7 +118,7 @@ Hermod — this table is the map from RFC to evidence, not a build log; the chro
 | webtrans | **WebTransport over HTTP/3** (draft-17, and 15, 13 and 07 for peers that speak those): sessions, uni/bidi streams, datagrams, flow control, draining, protocol negotiation (`WT-Available-Protocols`/`WT-Protocol`) | ✅ done |
 | ech | **Encrypted Client Hello** (RFC 9849): client, and server in shared mode; configurations from DNS (HTTPS records, RFC 9460), one retry with `retry_configs`, GREASE otherwise | ✅ done |
 | reset-at | **RESET_STREAM_AT** (draft-ietf-quic-reliable-stream-reset): stream reset with guaranteed partial delivery (`reset_stream_at` TP + frame 0x24) | ✅ done |
-| async | **async API**: `Http3Client`/`Http3Server` — Task facades with their own UDP socket + background pump (`ConnectAsync`/`GetAsync`/`SendAsync`, `Http3RequestException`, CID demux incl. migration) | ✅ done |
+| async | **async API**: `Http3Client`/`Http3Server` — Task facades with their own UDP socket + background pump (`ConnectAsync`/`GetAsync`/`SendAsync`, `Http3RequestException`, resumption and 0-RTT with `TakeResumptionTicketAsync`/`ConnectAndSendAsync`, CID demux incl. migration) | ✅ done |
 | curl | **`curl --http3` interop (server side)**: ngtcp2/LibreSSL (Windows curl 8.23) **and** OpenSSL-QUIC (WSL/Debian curl 8.14) — GET/POST/300 KB/103+trailers | ✅ done |
 | 8+ | **Transport-error matrix complete**: connection-level FLOW_CONTROL_ERROR, TRANSPORT_PARAMETER_ERROR (§7.3 authentication + §7.4/§18.2 value ranges), §10.2.3 close delivery, parser fuzzer | ✅ done |
 | 9 | **Performance**: zero-alloc hot paths (`ByteQueue`, 300 KB download 51→7 MiB), UDP batching (GSO via `UdpBatchSender`), window auto-tuning (`ReceiveWindowTuner`, BDP) | ✅ done |
@@ -346,6 +346,12 @@ API and the internals, read the READMEs next to it.
   sent, status 200 (no round trip before the request); likewise against `H3Server` over UDP. The count
   is there because the flag alone proved nothing: until 2026-12-29 0-RTT was accepted, but no 0-RTT
   packet left.
+- **In `Http3Client`:** `TakeResumptionTicketAsync` hands out each ticket once, and the next client
+  takes it as `resumptionTicket`. `ConnectAsync` then resumes and sends nothing early.
+  `ConnectAndSendAsync` sends its request in 0-RTT packets where the ticket allows it. It is a call of
+  its own, as anyone who records such a request can send it again (RFC 8470 §3). An unsafe method waits
+  for the handshake, and a 425 to an early request is retried once (§5.2). An expired ticket, or one
+  for another server name, is not offered (RFC 8446 §4.6.1).
 - **What the server does with an early request** (RFC 8470 §3): it may be a replay, so by default it
   waits for the end of the handshake. `acceptEarlyData` of `Http3ServerConnection` says which may go
   ahead; `H3Server` lets those with a safe method.
@@ -662,7 +668,7 @@ libs/Hermod/       The whole stack, as a submodule:
                      Hermod/HTTP3/      HTTP/3 + QPack/ + WebSocket/ (RFC 6455) + WebTransport/
                                         (draft-17) + the async facades Http3Client/Http3Server —
                                         see its README
-                     HermodTests/QUIC/  and HermodTests/HTTP3/ (529 tests, incl. RFC vectors,
+                     HermodTests/QUIC/  and HermodTests/HTTP3/ (550 tests, incl. RFC vectors,
                                         "evil" raw-QUIC peers and a seeded lossy link)
                    Namespaces are unchanged: org.GraphDefined.Vanaheimr.Hermod.Quic.* and
                    org.GraphDefined.Vanaheimr.Hermod.HTTP3.*
