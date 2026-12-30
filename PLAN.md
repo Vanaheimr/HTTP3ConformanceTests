@@ -1449,7 +1449,10 @@ while #569 was tested, see [tests/README.md](tests/README.md#what-this-found). 4
 resumes; early data takes `ConnectAndSendAsync`, a call of its own, as it can be replayed. The TLS client
 no longer offers a ticket that has expired or was issued for another server name (RFC 8446 §4.6.1): until
 now it offered every ticket it was given. 21 new tests, some through a relay that counts the 0-RTT
-packets; each of 10 rules switched off by itself makes at least one fail.
+packets; each of 10 rules switched off by itself makes at least one fail. One of them failed now and
+then, in CI on Debian: its relay went deaf at the server's first answer, and could lose the early request
+with the client's Finished. It withholds the Finished by what is in the datagram now
+([Hermod#578](https://github.com/Vanaheimr/Hermod/pull/578)).
 
 **Open, roughly by value:**
 
